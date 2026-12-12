@@ -14,7 +14,7 @@ async function loadLog(file: string, signal: AbortSignal): Promise<LLMRun[]> {
   });
 
   if (response.status === 404) {
-    throw new Error(`${name} is no longer available. Refresh the log list or select a different file.`);
+    throw new Error(`${name} is no longer available. Refresh the log list to remove it from your selection.`);
   }
 
   if (!response.ok) {
