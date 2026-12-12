@@ -232,12 +232,17 @@ const hasGrammar = (run: LLMRun | SimpleLLMRun): run is LLMRunWithGrammar =>
   'grammar_result' in run;
 
 export function LLMInteraction({ run }: LLMInteractionProps) {
-  // Early return if run is missing
-  if (!run) {
-    console.warn('LLMInteraction: Missing run');
-    return null;
-  }
+  return (
+    <ErrorBoundary
+      title="Could not display this interaction"
+      description="Try closing and reopening this call, or select a different call."
+    >
+      <InteractionContent run={run} />
+    </ErrorBoundary>
+  );
+}
 
+function InteractionContent({ run }: LLMInteractionProps) {
   // Ensure messages is an array with the correct type
   const messages = Array.isArray(run.messages) ? run.messages as Array<Message & { tool_call_id?: string }> : [];
 
@@ -372,158 +377,156 @@ export function LLMInteraction({ run }: LLMInteractionProps) {
   };
 
   return (
-    <ErrorBoundary>
-      <div className="space-y-2 relative">
-        {selectedContent && (
-          <FullMessagePopup
-            content={selectedContent}
-            onClose={() => setSelectedContent(null)}
-          />
-        )}
-        <div className="space-y-2">
-          {messages.map((msg, msgIndex) => {
-            if (!msg) return null;  // Skip null messages
+    <div className="space-y-2 relative">
+      {selectedContent && (
+        <FullMessagePopup
+          content={selectedContent}
+          onClose={() => setSelectedContent(null)}
+        />
+      )}
+      <div className="space-y-2">
+        {messages.map((msg, msgIndex) => {
+          if (!msg) return null;  // Skip null messages
 
-            const allToolCalls = getToolCalls(msg, msgIndex);
-            const isLastMessage = msgIndex === messages.length - 1;
-            const hasResponse = isLastMessage && (
-              (isLLMResponse(run.response) &&
-                run.response.choices?.[0]?.message?.tool_calls?.length > 0) ||
-              responseText.length > 0
-            );
+          const allToolCalls = getToolCalls(msg, msgIndex);
+          const isLastMessage = msgIndex === messages.length - 1;
+          const hasResponse = isLastMessage && (
+            (isLLMResponse(run.response) &&
+              run.response.choices?.[0]?.message?.tool_calls?.length > 0) ||
+            responseText.length > 0
+          );
 
-            return (
-              <React.Fragment key={msgIndex}>
-                <div className={`flex flex-col p-3 rounded-lg ${msg.role === 'assistant' ? 'bg-primary-50/50' : 'bg-gray-50'}`}>
-                  <div className="flex items-center gap-2 justify-between">
-                    <div className="flex items-center gap-2">
-                      {msg.role === 'assistant' ? (
-                        <>
-                          <Bot size={16} className="text-primary-600 flex-shrink-0" />
-                          <span className="text-xs text-primary-600">Assistant</span>
-                        </>
-                      ) : msg.role === 'system' ? (
-                        <>
-                          <Wrench size={16} className="text-gray-600 flex-shrink-0" />
-                          <span className="text-xs text-gray-600">System</span>
-                        </>
-                      ) : msg.role === 'tool' ? (
-                        <>
-                          <Wrench size={16} className="text-blue-600 flex-shrink-0" />
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-blue-600">Tool</span>
-                            {msg.tool_call_id && (
-                              <Badge variant="outline" className="text-xs">
-                                ID: {msg.tool_call_id}
-                              </Badge>
-                            )}
-                          </div>
-                        </>
-                      ) : msg.role === 'user' ? (
-                        <>
-                          <User size={16} className="text-gray-600 flex-shrink-0" />
-                          <span className="text-xs text-gray-600">User</span>
-                        </>
-                      ) : (
-                        <>
-                          <User size={16} className="text-gray-600 flex-shrink-0" />
-                          <span className="text-xs text-gray-600">{msg.role}</span>
-                        </>
-                      )}
-
-                      {/* Add duration_ms display for the last message */}
-                      {isLastMessage && hasGrammar(run) && run.duration_ms && (
-                        <>
-                          <span className="text-gray-300">•</span>
-                          <span className="text-xs text-gray-600">
-                            {formatElapsedTime(run.duration_ms)}
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Grammar button */}
-                    {hasGrammar(run) && run.grammar_result?.[msgIndex] &&
-                      isValidGrammar(run.grammar_result[msgIndex]) && (
-                        <Button
-                          variant={grammarTrees[msgIndex] ? "secondary" : "ghost"}
-                          size="sm"
-                          className="h-6 px-2"
-                          onClick={() => handleShowGrammar(msgIndex)}
-                        >
-                          <Code2 size={14} className="mr-1" />
-                          <span className="text-xs">
-                            {grammarTrees[msgIndex] ? "Hide Prompt Template" : "Show Prompt Template"}
-                          </span>
-                        </Button>
-                      )}
-                  </div>
-                  <div className="text-sm whitespace-pre-wrap break-words mt-2">
-                    {grammarTrees[msgIndex] ? (
+          return (
+            <React.Fragment key={msgIndex}>
+              <div className={`flex flex-col p-3 rounded-lg ${msg.role === 'assistant' ? 'bg-primary-50/50' : 'bg-gray-50'}`}>
+                <div className="flex items-center gap-2 justify-between">
+                  <div className="flex items-center gap-2">
+                    {msg.role === 'assistant' ? (
                       <>
-                        {formatStrings[msgIndex] && (
-                          <div className="mb-3 p-3 bg-blue-50 rounded-md">
-                            <div className="text-xs font-medium text-blue-700 mb-1">Format String:</div>
-                            <div className="font-mono text-sm whitespace-pre-wrap">{formatStrings[msgIndex]}</div>
-                          </div>
-                        )}
-                        <GrammarTree node={grammarTrees[msgIndex]} />
+                        <Bot size={16} className="text-primary-600 flex-shrink-0" />
+                        <span className="text-xs text-primary-600">Assistant</span>
+                      </>
+                    ) : msg.role === 'system' ? (
+                      <>
+                        <Wrench size={16} className="text-gray-600 flex-shrink-0" />
+                        <span className="text-xs text-gray-600">System</span>
+                      </>
+                    ) : msg.role === 'tool' ? (
+                      <>
+                        <Wrench size={16} className="text-blue-600 flex-shrink-0" />
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-blue-600">Tool</span>
+                          {msg.tool_call_id && (
+                            <Badge variant="outline" className="text-xs">
+                              ID: {msg.tool_call_id}
+                            </Badge>
+                          )}
+                        </div>
+                      </>
+                    ) : msg.role === 'user' ? (
+                      <>
+                        <User size={16} className="text-gray-600 flex-shrink-0" />
+                        <span className="text-xs text-gray-600">User</span>
                       </>
                     ) : (
-                      renderContent(msg.content, msg)
+                      <>
+                        <User size={16} className="text-gray-600 flex-shrink-0" />
+                        <span className="text-xs text-gray-600">{msg.role}</span>
+                      </>
+                    )}
+
+                    {/* Add duration_ms display for the last message */}
+                    {isLastMessage && hasGrammar(run) && run.duration_ms && (
+                      <>
+                        <span className="text-gray-300">•</span>
+                        <span className="text-xs text-gray-600">
+                          {formatElapsedTime(run.duration_ms)}
+                        </span>
+                      </>
                     )}
                   </div>
+
+                  {/* Grammar button */}
+                  {hasGrammar(run) && run.grammar_result?.[msgIndex] &&
+                    isValidGrammar(run.grammar_result[msgIndex]) && (
+                      <Button
+                        variant={grammarTrees[msgIndex] ? "secondary" : "ghost"}
+                        size="sm"
+                        className="h-6 px-2"
+                        onClick={() => handleShowGrammar(msgIndex)}
+                      >
+                        <Code2 size={14} className="mr-1" />
+                        <span className="text-xs">
+                          {grammarTrees[msgIndex] ? "Hide Prompt Template" : "Show Prompt Template"}
+                        </span>
+                      </Button>
+                    )}
                 </div>
-
-                {/* Show tool calls from the message itself */}
-                {allToolCalls.length > 0 && (
-                  <div className="ml-6 space-y-2">
-                    {allToolCalls.map((toolCall, index) => (
-                      <div key={index}>
-                        <Badge variant="outline" className="mb-2">
-                          {msg.role === 'assistant' ? 'Assistant Tool Call' : 'Tool Call'} [{index + 1}]
-                        </Badge>
-                        <ToolCallDisplay toolCall={toolCall} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Show response box with tool calls and/or response texts */}
-                {hasResponse && (
-                  <div>
-                    {responseText && (
-                      <div className="flex flex-col p-3 rounded-lg bg-primary-50/50 mt-2">
-                        <div className="flex items-center gap-2 mb-2">
-                          <Bot size={16} className="text-primary-600 flex-shrink-0" />
-                          <span className="text-xs text-primary-600">Response</span>
-                        </div>
-                        <div className="text-sm whitespace-pre-wrap break-words">
-                          {responseText}
-                        </div>
-                      </div>
-                    )}
-
-                    {isLLMResponse(run.response) &&
-                      run.response.choices?.[0]?.message?.tool_calls?.length > 0 && (
-                        <div className="ml-6 space-y-2">
-                          {run.response.choices[0].message.tool_calls.map((toolCall, index) => (
-                            <div key={index}>
-                              <Badge variant="outline" className="mb-2">
-                                Response Tool Call [{index + 1}]
-                              </Badge>
-                              <ToolCallDisplay toolCall={toolCall} />
-                            </div>
-                          ))}
+                <div className="text-sm whitespace-pre-wrap break-words mt-2">
+                  {grammarTrees[msgIndex] ? (
+                    <>
+                      {formatStrings[msgIndex] && (
+                        <div className="mb-3 p-3 bg-blue-50 rounded-md">
+                          <div className="text-xs font-medium text-blue-700 mb-1">Format String:</div>
+                          <div className="font-mono text-sm whitespace-pre-wrap">{formatStrings[msgIndex]}</div>
                         </div>
                       )}
-                  </div>
-                )}
-              </React.Fragment>
-            );
-          })}
-        </div>
+                      <GrammarTree node={grammarTrees[msgIndex]} />
+                    </>
+                  ) : (
+                    renderContent(msg.content, msg)
+                  )}
+                </div>
+              </div>
+
+              {/* Show tool calls from the message itself */}
+              {allToolCalls.length > 0 && (
+                <div className="ml-6 space-y-2">
+                  {allToolCalls.map((toolCall, index) => (
+                    <div key={index}>
+                      <Badge variant="outline" className="mb-2">
+                        {msg.role === 'assistant' ? 'Assistant Tool Call' : 'Tool Call'} [{index + 1}]
+                      </Badge>
+                      <ToolCallDisplay toolCall={toolCall} />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Show response box with tool calls and/or response texts */}
+              {hasResponse && (
+                <div>
+                  {responseText && (
+                    <div className="flex flex-col p-3 rounded-lg bg-primary-50/50 mt-2">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Bot size={16} className="text-primary-600 flex-shrink-0" />
+                        <span className="text-xs text-primary-600">Response</span>
+                      </div>
+                      <div className="text-sm whitespace-pre-wrap break-words">
+                        {responseText}
+                      </div>
+                    </div>
+                  )}
+
+                  {isLLMResponse(run.response) &&
+                    run.response.choices?.[0]?.message?.tool_calls?.length > 0 && (
+                      <div className="ml-6 space-y-2">
+                        {run.response.choices[0].message.tool_calls.map((toolCall, index) => (
+                          <div key={index}>
+                            <Badge variant="outline" className="mb-2">
+                              Response Tool Call [{index + 1}]
+                            </Badge>
+                            <ToolCallDisplay toolCall={toolCall} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
       </div>
-    </ErrorBoundary>
+    </div>
   );
-} 
+}
