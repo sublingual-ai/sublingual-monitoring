@@ -3,6 +3,7 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { RunsList } from "@/components/RunsList";
 import { SessionsList } from "@/components/SessionsList";
 import { CallHierarchy } from "@/components/CallHierarchy";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ListTree, GitBranch, Network, Hash, BarChart, LayoutDashboard, CheckSquare, Square, MessageCircle, X } from "lucide-react";
@@ -130,7 +131,7 @@ const Dashboard = () => {
   const { selectedFiles, availableFiles, toggleFile, selectAllFiles, deselectAllFiles } = useLogFile();
   
   // Combine runs from all selected files
-  const { runs, sessions, isLoading } = useLogs(selectedFiles);
+  const { runs, sessions, isLoading, error, retry } = useLogs(selectedFiles);
 
   useEffect(() => {
     localStorage.setItem('selectedView', view);
@@ -186,7 +187,21 @@ const Dashboard = () => {
           </Button>
         </div>
         
-        <div className="flex-1 min-h-0">
+        {isLoading && (
+          <p role="status" className="p-4 text-sm text-gray-500">Loading logs…</p>
+        )}
+        {error && (
+          <div className="p-4">
+            <Alert variant="destructive">
+              <AlertTitle>Could not load logs</AlertTitle>
+              <AlertDescription className="break-words">{error}</AlertDescription>
+              <Button variant="outline" size="sm" className="mt-3" onClick={retry}>
+                Retry
+              </Button>
+            </Alert>
+          </div>
+        )}
+        <div className="flex-1 min-h-0" hidden={isLoading || !!error}>
           {view === 'dashboard' && <DashboardView runs={runs} />}
           {view === 'runs' && <RunsList runs={runs}  />}
           {view === 'sessions' && <SessionsList runs={runs} />}

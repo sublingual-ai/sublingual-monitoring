@@ -1,44 +1,53 @@
-import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { toast } from "@/hooks/use-toast";
+import { Component, ErrorInfo, ReactNode } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 interface Props {
     children: ReactNode;
+    title?: string;
+    description?: string;
+    resetKey?: object;
 }
 
 interface State {
     hasError: boolean;
-    error?: Error;
+    resetKey?: object;
 }
 
 class ErrorBoundary extends Component<Props, State> {
     public state: State = {
-        hasError: false
+        hasError: false,
+        resetKey: this.props.resetKey,
     };
 
-    public static getDerivedStateFromError(error: Error): State {
-        return { hasError: true, error };
+    public static getDerivedStateFromProps({ resetKey }: Props, state: State): State | null {
+        if (resetKey === state.resetKey) return null;
+        return { hasError: false, resetKey };
+    }
+
+    public static getDerivedStateFromError(): Pick<State, 'hasError'> {
+        return { hasError: true };
     }
 
     public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
         console.error('Error Boundary caught an error:', error, errorInfo);
-
-        // Use the toast function directly
-        toast({
-            variant: "destructive",
-            title: "Something went wrong",
-            description: error.message,
-        });
     }
 
     public render() {
         if (this.state.hasError) {
-            // Return an empty div instead of the error UI
-            // This prevents the component from re-rendering the error
-            return <div className="error-caught" />;
+            const {
+                title = 'Could not display this content',
+                description = 'Try reloading the page.',
+            } = this.props;
+            return (
+                <Alert variant="destructive">
+                    <AlertTitle>{title}</AlertTitle>
+                    <AlertDescription>{description}</AlertDescription>
+                </Alert>
+            );
         }
 
         return this.props.children;
     }
 }
 
-export default ErrorBoundary; 
+export default ErrorBoundary;

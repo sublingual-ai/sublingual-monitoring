@@ -64,13 +64,13 @@ export const LogFileProvider = ({ children }: { children: React.ReactNode }) => 
     try {
       const response = await fetch(`${API_BASE_URL}/get_available_logs`);
       if (response.ok) {
-        const files = await response.json();
-        const filesWithCounts = await Promise.all(files.map(async (file) => {
-          return {
-            path: file,
-          };
-        }));
-        setAvailableFiles(filesWithCounts);
+        const files: string[] = await response.json();
+        const availablePaths = new Set(files);
+        setAvailableFiles(files.map(path => ({ path })));
+        setSelectedFiles(selected => {
+          const remaining = selected.filter(path => availablePaths.has(path));
+          return remaining.length === selected.length ? selected : remaining;
+        });
       }
     } catch (error) {
       console.error('Failed to refresh files:', error);

@@ -182,6 +182,7 @@ export function LogFilesSidebar() {
               variant="ghost"
               size="sm"
               className="px-2"
+              aria-label="Refresh log list"
               onClick={handleRefresh}
               disabled={isRefreshing}
             >
