@@ -5,18 +5,26 @@ interface Props {
     children: ReactNode;
     title?: string;
     description?: string;
+    resetKey?: object;
 }
 
 interface State {
     hasError: boolean;
+    resetKey?: object;
 }
 
 class ErrorBoundary extends Component<Props, State> {
     public state: State = {
-        hasError: false
+        hasError: false,
+        resetKey: this.props.resetKey,
     };
 
-    public static getDerivedStateFromError(): State {
+    public static getDerivedStateFromProps({ resetKey }: Props, state: State): State | null {
+        if (resetKey === state.resetKey) return null;
+        return { hasError: false, resetKey };
+    }
+
+    public static getDerivedStateFromError(): Pick<State, 'hasError'> {
         return { hasError: true };
     }
 

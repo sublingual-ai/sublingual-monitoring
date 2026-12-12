@@ -236,6 +236,7 @@ export function LLMInteraction({ run }: LLMInteractionProps) {
     <ErrorBoundary
       title="Could not display this interaction"
       description="Try closing and reopening this call, or select a different call."
+      resetKey={run}
     >
       <InteractionContent run={run} />
     </ErrorBoundary>
