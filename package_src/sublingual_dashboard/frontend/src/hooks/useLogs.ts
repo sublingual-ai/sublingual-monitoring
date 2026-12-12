@@ -27,14 +27,21 @@ async function loadLog(file: string, signal: AbortSignal): Promise<LLMRun[]> {
 
   try {
     const runs: LLMRun[] = await response.json();
-    if (!Array.isArray(runs) || runs.some(run => !run?.response?.usage)) {
-      throw new Error('Expected a list of runs with token usage');
+    if (!Array.isArray(runs)) {
+      throw new Error('Expected a list of runs');
     }
 
     for (const run of runs) {
-      if (run.response.choices) {
-        run.response_texts = run.response.choices.map(choice => choice.message.content);
+      const choices = run?.response?.choices;
+      if (
+        !run?.response?.usage ||
+        !Array.isArray(choices) ||
+        choices.length === 0 ||
+        choices.some(choice => typeof choice?.message?.role !== 'string')
+      ) {
+        throw new Error('Expected token usage and at least one response choice with a valid message');
       }
+      run.response_texts = choices.map(choice => choice.message.content ?? '');
     }
     return runs;
   } catch (error) {
