@@ -13,7 +13,7 @@ import webbrowser
 
 def is_port_in_use(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        return s.connect_ex(("localhost", port)) == 0
+        return s.connect_ex(("127.0.0.1", port)) == 0
 
 
 def get_process_using_port(port):
@@ -179,7 +179,7 @@ def print_startup_message(flask_port, project_dir):
         else "..." + project_dir[-(max_path_length - 3) :]
     )
 
-    server_url = f"http://localhost:{flask_port}"
+    server_url = f"http://127.0.0.1:{flask_port}"
     messages = [
         "🚀 Server started successfully!",
         f"🌐 View dashboard at: {YELLOW}{server_url}{RESET}",

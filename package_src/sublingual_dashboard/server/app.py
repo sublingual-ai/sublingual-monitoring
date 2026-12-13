@@ -71,4 +71,4 @@ if __name__ == "__main__":
     if not args.verbose:
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
-    app.run(debug=args.debug, host="0.0.0.0", port=args.port)
+    app.run(debug=args.debug, host="127.0.0.1", port=args.port)
