@@ -1,33 +1,87 @@
-from flask import Flask, jsonify, request, send_from_directory
-from flask_cors import CORS
-import os
-import json
 import argparse
-from flask import Flask, jsonify
-from flask_cors import CORS
-from evaluations.evaluation import initialize_client
-import config
 import logging
+import re
+from hmac import compare_digest
+
+from flask import Flask, abort, request, send_from_directory
+from flask_cors import CORS
+
+import config
 from api_routes import router, initialize_metrics
-
-app = Flask(__name__)
-CORS(app)
-
-app.register_blueprint(router, url_prefix="/api")
-
-# Serve static files from frontend_build directory
-@app.route("/", defaults={"path": ""})
-@app.route("/<path:path>")
-def serve_static(path):
-    if path == "":
-        return send_from_directory("frontend_build", "index.html")
-    try:
-        return send_from_directory("frontend_build", path)
-    except FileNotFoundError:
-        return send_from_directory("frontend_build", "index.html")
+from evaluations.evaluation import initialize_client
+from network import LOOPBACK, add_network_options, dashboard_password
 
 
-if __name__ == "__main__":
+DEV_ORIGINS = (
+    "http://localhost:5361",
+    "http://127.0.0.1:5361",
+    "http://[::1]:5361",
+)
+
+
+def create_app(host=LOOPBACK, password=None):
+    app = Flask(__name__)
+    local = host.is_loopback
+    if not local and not password:
+        raise ValueError("A non-loopback dashboard requires authentication.")
+
+    dev_origins = DEV_ORIGINS if local else ()
+    if local:
+        CORS(
+            app,
+            resources={
+                r"/api/.*": {"origins": [re.compile(rf"\A{re.escape(origin)}\Z") for origin in dev_origins]},
+            },
+            methods=("GET", "POST"),
+            allow_headers=("Content-Type",),
+            always_send=False,
+        )
+    else:
+        @app.after_request
+        def prevent_shared_caching(response):
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+    @app.before_request
+    def check_dashboard_access():
+        if local:
+            if request.host.partition(":")[0].lower() not in {"localhost", str(host)}:
+                abort(400)
+        else:
+            if not request.is_secure:
+                abort(403)
+            auth = request.authorization
+            if (
+                auth is None
+                or auth.type != "basic"
+                or auth.username != "subl"
+                or not compare_digest((auth.password or "").encode(), password.encode())
+            ):
+                return "Authentication required.", 401, {
+                    "WWW-Authenticate": 'Basic realm="Sublingual Dashboard", charset="UTF-8"',
+                }
+
+        origin = request.headers.get("Origin")
+        if request.path.startswith("/api/") and origin is not None:
+            if origin != request.host_url.rstrip("/") and origin not in dev_origins:
+                abort(403)
+
+    app.register_blueprint(router, url_prefix="/api")
+
+    @app.route("/", defaults={"path": ""})
+    @app.route("/<path:path>")
+    def serve_static(path):
+        if path == "":
+            return send_from_directory("frontend_build", "index.html")
+        try:
+            return send_from_directory("frontend_build", path)
+        except FileNotFoundError:
+            return send_from_directory("frontend_build", "index.html")
+
+    return app
+
+
+def main():
     parser = argparse.ArgumentParser(
         description="Run the Flask server with custom options."
     )
@@ -56,7 +110,13 @@ if __name__ == "__main__":
         action="store_true",
         help="Run the Flask server in verbose mode",
     )
+    add_network_options(parser)
     args = parser.parse_args()
+    try:
+        password = dashboard_password(args, debug=args.debug)
+    except ValueError as error:
+        parser.error(str(error))
+    app = create_app(args.host, password)
 
     # Set up the project directory in config
     config.set_project_dir(args.project_dir)
@@ -71,4 +131,11 @@ if __name__ == "__main__":
     if not args.verbose:
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
-    app.run(debug=args.debug, host="127.0.0.1", port=args.port)
+    tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
+    app.run(debug=args.debug, host=str(args.host), port=args.port, ssl_context=tls)
+
+
+if __name__ == "__main__":
+    main()
+else:
+    app = create_app()
