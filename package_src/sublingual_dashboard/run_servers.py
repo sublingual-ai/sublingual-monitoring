@@ -176,7 +176,7 @@ def start_flask(
         return proc
 
 
-def print_startup_message(server_url, project_dir, *, open_browser):
+def print_startup_message(host, port, project_dir, *, tls):
     # ANSI escape codes for colors
     BLUE = "\033[94m"
     GREEN = "\033[92m"
@@ -191,9 +191,15 @@ def print_startup_message(server_url, project_dir, *, open_browser):
         else "..." + project_dir[-(max_path_length - 3) :]
     )
 
+    scheme = "https" if tls else "http"
+    if host.is_unspecified:
+        address = f"🌐 HTTPS port {port}. Open an address covered by the certificate."
+    else:
+        server_url = f"{scheme}://{host}:{port}"
+        address = f"🌐 View dashboard at: {YELLOW}{server_url}{RESET}"
     messages = [
         "🚀 Server started successfully!",
-        f"🌐 View dashboard at: {YELLOW}{server_url}{RESET}",
+        address,
         f"📁 Project Directory: {YELLOW}{truncated_project_dir}{RESET}",
         f"💡 {GREEN}Press Ctrl+C to stop the server{RESET}",
     ]
@@ -225,7 +231,7 @@ def print_startup_message(server_url, project_dir, *, open_browser):
         print(f"║ {msg}{padding} ║")
     print(f"╚{'═' * width}╝")
     print()
-    if open_browser:
+    if host.is_loopback:
         webbrowser.open(server_url)
 
 
@@ -274,12 +280,11 @@ def main(args):
         sys.exit(1)
 
     # Print the nice formatted message if not in verbose mode
-    display_host = LOOPBACK if args.host.is_unspecified else args.host
-    scheme = "https" if args.tls_cert else "http"
     print_startup_message(
-        f"{scheme}://{display_host}:{args.port}",
+        args.host,
+        args.port,
         abs_project_dir,
-        open_browser=args.host.is_loopback,
+        tls=bool(args.tls_cert),
     )
 
     def shutdown(sig, frame):

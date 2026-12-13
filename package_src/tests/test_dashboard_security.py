@@ -1,20 +1,25 @@
 import argparse
 import base64
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from ipaddress import IPv4Address
 from pathlib import Path
 from unittest.mock import patch
 
-SERVER = Path(__file__).resolve().parents[1] / "sublingual_dashboard" / "server"
-sys.path.insert(0, str(SERVER))
+PACKAGE = Path(__file__).resolve().parents[1]
+SERVER = PACKAGE / "sublingual_dashboard" / "server"
+sys.path[:0] = [str(SERVER), str(PACKAGE)]
 
 import config
 from app import create_app
+from log_paths import project_logs
 from network import LOOPBACK, PASSWORD_ENV, add_network_options, dashboard_password
+from sublingual_dashboard.run_servers import print_startup_message
 
 
 class NetworkOptionsTests(unittest.TestCase):
@@ -42,6 +47,15 @@ class NetworkOptionsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "debug mode"):
                 dashboard_password(self.remote, debug=True)
             self.assertEqual(dashboard_password(self.remote, debug=False), "test-only-password")
+
+    def test_wildcard_startup_prints_the_https_port_without_a_loopback_url(self):
+        output = io.StringIO()
+        with redirect_stdout(output), patch("webbrowser.open") as browser:
+            print_startup_message(self.remote.host, 5360, ".", tls=True)
+        self.assertIn("HTTPS port 5360", output.getvalue())
+        self.assertIn("address covered by the certificate", output.getvalue())
+        self.assertNotIn("127.0.0.1", output.getvalue())
+        browser.assert_not_called()
 
 
 class DashboardAccessTests(unittest.TestCase):
@@ -176,3 +190,47 @@ class LogDirectoryTests(unittest.TestCase):
                 self.client.get("/api/get_log", query_string={"filename": self.outside.name}).status_code,
                 400,
             )
+
+    def test_missing_log_directory_and_regular_file_at_log_root(self):
+        project = self.root / "other-project"
+        project.mkdir()
+        with patch.object(config, "project_dir", str(project)):
+            self.assertEqual(self.client.get("/api/get_available_logs").get_json(), [])
+            (project / "logs").write_text("not a directory", encoding="utf-8")
+            self.assertEqual(self.client.get("/api/get_available_logs").status_code, 400)
+            self.assertEqual(self.client.get("/api/get_log", query_string={"filename": "run.jsonl"}).status_code, 400)
+            self.assertEqual(self.client.post("/api/delete_logs", json={"file_paths": ["run.jsonl"]}).status_code, 400)
+
+    def test_open_directory_retains_its_identity(self):
+        retired = self.project / "retired"
+        with project_logs() as logs:
+            if os.name == "nt":
+                with self.assertRaises(PermissionError):
+                    self.logs.rename(retired)
+                with logs.read(self.inside.name) as log:
+                    self.assertEqual(json.load(log)["session_id"], "test-run")
+            else:
+                self.logs.rename(retired)
+                self.logs.mkdir()
+                self.inside.write_text("replacement directory", encoding="utf-8")
+                with logs.read(self.inside.name) as log:
+                    self.assertEqual(json.load(log)["session_id"], "test-run")
+                logs.rename(self.inside.name, "renamed")
+                self.assertTrue((retired / "renamed.jsonl").is_file())
+                logs.delete("renamed.jsonl")
+                self.assertFalse((retired / "renamed.jsonl").exists())
+                self.assertEqual(self.inside.read_text(encoding="utf-8"), "replacement directory")
+        if os.name == "nt":
+            self.logs.rename(retired)
+            self.assertTrue((retired / self.inside.name).is_file())
+
+    @unittest.skipIf(os.name == "nt", "POSIX descriptor flags")
+    def test_posix_read_opens_relative_to_the_directory_without_following_links(self):
+        with project_logs() as logs:
+            with patch("log_paths.os.open", wraps=os.open) as open_file:
+                with logs.read(self.inside.name) as log:
+                    self.assertEqual(json.load(log)["session_id"], "test-run")
+            args, kwargs = open_file.call_args
+            self.assertEqual(args[0], self.inside.name)
+            self.assertTrue(args[1] & os.O_NOFOLLOW)
+            self.assertEqual(kwargs["dir_fd"], logs.descriptor)

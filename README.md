@@ -34,7 +34,7 @@ To allow access from another machine, set a strong, unique `SUBL_DASHBOARD_PASSW
 subl server --host "YOUR_SERVER_IP" --tls-cert dashboard.pem --tls-key dashboard-key.pem
 ```
 
-Open the HTTPS URL printed by the server. Sign in with the username `subl` and the password from the environment. Non-loopback mode requires HTTPS and authentication for the dashboard and API, and uses a same-origin browser policy. Log file operations are confined to the selected project's `logs` directory.
+Open the HTTPS URL printed by the server. For `--host 0.0.0.0`, use a server IP covered by the certificate and the printed HTTPS port. Sign in with the username `subl` and the password from the environment. Non-loopback mode requires HTTPS and authentication for the dashboard and API, and uses a same-origin browser policy. Log file operations are confined to the selected project's `logs` directory.
 
 ## 🤔 What is Sublingual? 
 Sublingual helps you log and analyze all of your LLM calls, including the prompt template, call parameters, responses, tool calls, and more.

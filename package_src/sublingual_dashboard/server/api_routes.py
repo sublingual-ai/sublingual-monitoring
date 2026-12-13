@@ -3,7 +3,7 @@ import os
 import json
 import config
 from evaluations.evaluation import Evaluation, chat_with_messages
-from log_paths import InvalidLogPath, list_log_files, log_file
+from log_paths import InvalidLogPath, project_logs
 from typing import Dict, List, Optional
 
 router = Blueprint('api', __name__)
@@ -160,7 +160,7 @@ def evaluate():
 def get_log():
     try:
         all_logs = []
-        with log_file(request.args.get("filename")).open("r") as f:
+        with project_logs() as logs, logs.read(request.args.get("filename")) as f:
             for line in f:
                 obj = json.loads(line)
                 # Coalesce session_id from extra_headers if it's not present
@@ -172,11 +172,19 @@ def get_log():
         return jsonify({"error": "Log file not found"}), 404
     except json.JSONDecodeError:
         return jsonify({"error": "Invalid JSON in log file"}), 500
+    except OSError:
+        return jsonify({"error": "Could not read the log file"}), 500
 
 
 @router.route("/get_available_logs")
 def get_available_logs():
-    return jsonify(list_log_files())
+    try:
+        with project_logs() as logs:
+            return jsonify(logs.list())
+    except FileNotFoundError:
+        return jsonify([])
+    except OSError:
+        return jsonify({"error": "Could not list log files"}), 500
 
 
 @router.route("/rename_log", methods=["POST"])
@@ -185,22 +193,12 @@ def rename_log():
     old_path = data.get("old_path") if isinstance(data, dict) else None
     new_name = data.get("new_name") if isinstance(data, dict) else None
 
-    if (
-        not isinstance(new_name, str)
-        or not new_name.strip()
-        or new_name in {".", ".."}
-        or any(character in new_name for character in "/\\:\0")
-    ):
-        raise InvalidLogPath("Use a single filename as the new log name.")
-
     try:
-        source = log_file(old_path)
-        new_path = source.with_name(f"{new_name}.jsonl")
-        if os.path.lexists(new_path):
-            return jsonify({"error": "A file with this name already exists"}), 400
-
-        source.rename(new_path)
+        with project_logs() as logs:
+            new_path = logs.rename(old_path, new_name)
         return jsonify({"success": True, "new_path": str(new_path)})
+    except FileExistsError:
+        return jsonify({"error": "A file with this name already exists"}), 400
     except FileNotFoundError:
         return jsonify({"error": "Log file not found"}), 404
     except OSError:
@@ -212,7 +210,8 @@ def delete_log():
     data = request.json
     file_path = data.get("file_path") if isinstance(data, dict) else None
     try:
-        log_file(file_path).unlink()
+        with project_logs() as logs:
+            logs.delete(file_path)
         return jsonify({"success": True})
     except FileNotFoundError:
         return jsonify({"error": "Log file not found"}), 404
@@ -295,17 +294,23 @@ def delete_logs():
         "failed": []
     }
 
-    for file_path in file_paths:
-        try:
-            log_file(file_path).unlink()
-        except InvalidLogPath as error:
-            results["failed"].append({"path": file_path, "reason": str(error)})
-        except FileNotFoundError:
-            results["failed"].append({"path": file_path, "reason": "Log file not found"})
-        except OSError:
-            results["failed"].append({"path": file_path, "reason": "Could not delete the log file"})
-        else:
-            results["success"].append(file_path)
+    try:
+        with project_logs() as logs:
+            for file_path in file_paths:
+                try:
+                    logs.delete(file_path)
+                except InvalidLogPath as error:
+                    results["failed"].append({"path": file_path, "reason": str(error)})
+                except FileNotFoundError:
+                    results["failed"].append({"path": file_path, "reason": "Log file not found"})
+                except OSError:
+                    results["failed"].append({"path": file_path, "reason": "Could not delete the log file"})
+                else:
+                    results["success"].append(file_path)
+    except FileNotFoundError:
+        results["failed"] = [
+            {"path": file_path, "reason": "Log file not found"} for file_path in file_paths
+        ]
 
     if not results["failed"]:
         return jsonify({"success": True, "deleted": results["success"]})
