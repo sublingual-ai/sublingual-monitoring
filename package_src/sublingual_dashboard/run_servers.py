@@ -9,34 +9,39 @@ import socket
 import itertools
 import threading
 import webbrowser
+from sublingual_dashboard.server.network import LOOPBACK
 
 
-def is_port_in_use(port):
+def is_port_in_use(port, host=LOOPBACK):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        return s.connect_ex(("localhost", port)) == 0
+        return s.connect_ex((str(host), port)) == 0
 
 
-def get_process_using_port(port):
+def get_process_using_port(port, host=LOOPBACK):
     for proc in psutil.process_iter(["pid", "name", "cmdline"]):
         try:
             connections = proc.connections()
             for conn in connections:
-                if conn.laddr.port == port:
+                if (
+                    conn.status == psutil.CONN_LISTEN
+                    and conn.laddr.port == port
+                    and conn.laddr.ip in (str(host), "0.0.0.0")
+                ):
                     return proc
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
     return None
 
 
-def check_ports_and_kill_processes(flask_port):
+def check_ports_and_kill_processes(flask_port, host=LOOPBACK):
     """Check port and handle any conflicts before starting server"""
     ports_to_check = [
         (flask_port, "Flask"),
     ]
 
     for port, service_name in ports_to_check:
-        if is_port_in_use(port):
-            proc = get_process_using_port(port)
+        if is_port_in_use(port, host):
+            proc = get_process_using_port(port, host)
             if proc:
                 # Try to determine if it's a Sublingual process
                 is_sublingual = any(
@@ -133,6 +138,9 @@ def start_flask(
     verbose=False,
     debug=False,
     env_path=".env",
+    host=LOOPBACK,
+    tls_cert=None,
+    tls_key=None,
 ):
     # Use absolute path from current working directory
     abs_project_dir = os.path.abspath(project_dir)
@@ -140,7 +148,7 @@ def start_flask(
     # Start the Flask server using app.py with custom arguments
     with Spinner(f"Starting Flask server...", is_last=True):
         commands = [
-            "python",
+            sys.executable,
             os.path.join(flask_dir, "app.py"),
             "--port",
             str(port),
@@ -148,7 +156,11 @@ def start_flask(
             abs_project_dir,
             "--env",
             env_path,
+            "--host",
+            str(host),
         ]
+        if tls_cert:
+            commands.extend(["--tls-cert", tls_cert, "--tls-key", tls_key])
         if debug:
             commands.append("--debug")
         if verbose:
@@ -164,7 +176,7 @@ def start_flask(
         return proc
 
 
-def print_startup_message(flask_port, project_dir):
+def print_startup_message(host, port, project_dir, *, tls):
     # ANSI escape codes for colors
     BLUE = "\033[94m"
     GREEN = "\033[92m"
@@ -179,10 +191,15 @@ def print_startup_message(flask_port, project_dir):
         else "..." + project_dir[-(max_path_length - 3) :]
     )
 
-    server_url = f"http://localhost:{flask_port}"
+    scheme = "https" if tls else "http"
+    if host.is_unspecified:
+        address = f"🌐 HTTPS port {port}. Open an address covered by the certificate."
+    else:
+        server_url = f"{scheme}://{host}:{port}"
+        address = f"🌐 View dashboard at: {YELLOW}{server_url}{RESET}"
     messages = [
         "🚀 Server started successfully!",
-        f"🌐 View dashboard at: {YELLOW}{server_url}{RESET}",
+        address,
         f"📁 Project Directory: {YELLOW}{truncated_project_dir}{RESET}",
         f"💡 {GREEN}Press Ctrl+C to stop the server{RESET}",
     ]
@@ -214,7 +231,8 @@ def print_startup_message(flask_port, project_dir):
         print(f"║ {msg}{padding} ║")
     print(f"╚{'═' * width}╝")
     print()
-    webbrowser.open(server_url)
+    if host.is_loopback:
+        webbrowser.open(server_url)
 
 
 def main(args):
@@ -233,7 +251,8 @@ def main(args):
         sys.exit(1)
 
     # Check and handle any port conflicts before starting server
-    check_ports_and_kill_processes(args.port)
+    if args.host.is_loopback:
+        check_ports_and_kill_processes(args.port, args.host)
 
     # Define paths to Flask app directory
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -247,6 +266,9 @@ def main(args):
         verbose=args.verbose,
         debug=args.flask_debug,
         env_path=args.env,
+        host=args.host,
+        tls_cert=args.tls_cert,
+        tls_key=args.tls_key,
     )
 
     # Give server a moment to start and check if it's still running
@@ -258,7 +280,12 @@ def main(args):
         sys.exit(1)
 
     # Print the nice formatted message if not in verbose mode
-    print_startup_message(args.port, abs_project_dir)
+    print_startup_message(
+        args.host,
+        args.port,
+        abs_project_dir,
+        tls=bool(args.tls_cert),
+    )
 
     def shutdown(sig, frame):
         print("\nShutting down server...")

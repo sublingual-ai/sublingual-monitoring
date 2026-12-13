@@ -24,6 +24,18 @@ Ask us any questions, suggest features, or see what everyone is building on our 
 
 ☝️ logs will be written to ./.sublingual/logs under the same directory you launch `subl ...` in, so be sure to run `subl server` in the same directory or pass --project-dir flag
 
+### Dashboard access
+
+`subl server` listens on `127.0.0.1` by default. The packaged dashboard uses the same origin as its API. Local frontend development can also reach the API from the loopback Vite server on port 5361.
+
+To allow access from another machine, set a strong, unique `SUBL_DASHBOARD_PASSWORD` in the server's environment and pass the server's IPv4 address with a certificate and private key. Use a certificate that clients trust and that covers the address they use.
+
+```bash
+subl server --host "YOUR_SERVER_IP" --tls-cert dashboard.pem --tls-key dashboard-key.pem
+```
+
+Open the HTTPS URL printed by the server. For `--host 0.0.0.0`, use a server IP covered by the certificate and the printed HTTPS port. Sign in with the username `subl` and the password from the environment. Non-loopback mode requires HTTPS and authentication for the dashboard and API, and uses a same-origin browser policy. Log file operations are confined to the selected project's `logs` directory.
+
 ## 🤔 What is Sublingual? 
 Sublingual helps you log and analyze all of your LLM calls, including the prompt template, call parameters, responses, tool calls, and more.
 The coolest thing? You don't have to change any of your code!

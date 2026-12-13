@@ -5,6 +5,7 @@ import sys
 from sublingual_eval.wrapper_exec import main as wrapper_python
 from sublingual_eval.wrapper_generic import main as wrapper_generic
 from sublingual_dashboard.run_servers import main as server_main
+from sublingual_dashboard.server.network import add_network_options, dashboard_password
 import os
 
 
@@ -41,7 +42,12 @@ def main():
             default=".env",
             help="Path to the environment file containing the OpenAI API key",
         )
+        add_network_options(parser)
         args = parser.parse_args()
+        try:
+            dashboard_password(args, debug=args.flask_debug)
+        except ValueError as error:
+            parser.error(str(error))
         server_main(args)
     else:
         # Handle script execution - let wrapper_main handle the args
