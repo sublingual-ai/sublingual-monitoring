@@ -6,9 +6,11 @@ import os
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from ipaddress import IPv4Address
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -146,6 +148,34 @@ class LogDirectoryTests(unittest.TestCase):
         })
         self.assertEqual(updated.get_json()["new_path"], str(self.logs / "renamed.jsonl"))
         self.assertEqual(self.client.post("/api/delete_log", json={"file_path": "renamed.jsonl"}).status_code, 200)
+
+    def test_concurrent_renames_preserve_both_logs(self):
+        second = self.logs / "second.jsonl"
+        second.write_text('{"session_id": "second-run"}\n', encoding="utf-8")
+        expected = {path.read_text(encoding="utf-8") for path in (self.inside, second)}
+        target = self.logs / "combined.jsonl"
+        app = self.client.application
+        ready = Barrier(2, timeout=5)
+
+        def request_rename(source):
+            with app.test_client() as client:
+                ready.wait()
+                return client.post("/api/rename_log", json={
+                    "old_path": source.name, "new_name": target.stem,
+                })
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = dict(zip((self.inside, second), pool.map(request_rename, (self.inside, second))))
+
+        self.assertCountEqual([response.status_code for response in responses.values()], [200, 400])
+        for source, response in responses.items():
+            if response.status_code == 400:
+                self.assertEqual(response.get_json()["error"], "A file with this name already exists")
+                self.assertEqual(
+                    {target.read_text(encoding="utf-8"), source.read_text(encoding="utf-8")}, expected
+                )
+            else:
+                self.assertFalse(source.exists())
 
     def test_outside_paths_and_invalid_rename_targets_are_rejected(self):
         for path in (str(self.outside), str(self.logs / ".." / ".." / self.outside.name)):

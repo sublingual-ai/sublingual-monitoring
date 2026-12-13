@@ -1,6 +1,8 @@
+import ctypes
 import errno
 import os
 import stat
+import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -50,6 +52,25 @@ def project_logs():
 def regular_file(info):
     attributes = getattr(info, "st_file_attributes", 0)
     return stat.S_ISREG(info.st_mode) and not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def rename_without_replacing(descriptor, source, destination):
+    # The POSIX os.rename API replaces an existing destination.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename = getattr(libc, "renameatx_np", None)
+        flags = 0x00000004  # RENAME_EXCL
+    else:
+        rename = getattr(libc, "renameat2", None)
+        flags = 1  # RENAME_NOREPLACE
+    if rename is None:
+        raise OSError(errno.ENOTSUP, "This platform does not support renaming without replacing.")
+
+    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    rename.restype = ctypes.c_int
+    if rename(descriptor, os.fsencode(source), descriptor, os.fsencode(destination), flags) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
 
 
 class LogDirectory:
@@ -130,19 +151,14 @@ class LogDirectory:
             raise InvalidLogPath("Use a single filename as the new log name.")
         new_name = f"{new_stem}.jsonl"
         name = self._regular_name(value)
-        try:
-            self._stat(new_name)
-        except FileNotFoundError:
-            pass
-        else:
+        if name == new_name:
             raise FileExistsError
-        # Rename and unlink operate on the name itself if it changes to a link.
-        os.rename(
-            self._entry(name),
-            self._entry(new_name),
-            src_dir_fd=self.descriptor,
-            dst_dir_fd=self.descriptor,
-        )
+        # The native rename moves the entry itself if it changes to a link.
+        if self.descriptor is None:
+            # On Windows os.rename fails if the destination already exists.
+            os.rename(self.path / name, self.path / new_name)
+        else:
+            rename_without_replacing(self.descriptor, name, new_name)
         return self.path / new_name
 
     def delete(self, value):
